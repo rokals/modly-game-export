@@ -13,6 +13,9 @@ installed with the extension (about 330 MB). Blender itself is not needed.
 
 Place it last: `... -> Texture Mesh -> Normal Bake -> Game Export -> Add to Scene`
 
+A character rigged by [Auto Rig](https://github.com/rokals/modly-auto-rig) keeps its bones: Unreal gets `SK_<name>.fbx`, a
+skeletal mesh. It has no collision then, since engines use a capsule or a physics asset for characters.
+
 The files go to the `Exports` folder of the Modly workspace; the node's log gives the full path.
 
 | Setting | |
@@ -46,7 +49,7 @@ inside a folder named `Modly`. Assign `_MetallicSmoothness` in the material's Me
 
 ## Limits
 
-Static meshes only: rig a character before or after, this node does not write bones.
+Animations are not exported.
 
 ## Tests
 

@@ -88,5 +88,30 @@ def test_every_engine(source, tmp_path):
     assert np.isclose(np.ptp(preview.vertices[:, 1]), 1.2) and preview.visual.material.normalTexture is not None
 
 
+def test_skeleton(source, tmp_path):
+    import glb
+
+    mesh = load(source)
+    side = (mesh["points"][:, 1] > 5).astype(int)
+    mesh["skin"] = {"names": ["root", "tip"], "parents": [-1, 0], "positions": np.array([[2.0, 4, 0], [2, 5, 0]]),
+                    "joints": np.column_stack([side, side * 0, side * 0, side * 0]),
+                    "weights": np.tile([1.0, 0, 0, 0], (len(side), 1))}
+    path = tmp_path / "rigged.glb"
+    glb.write(path, "in", mesh)
+    placed = place(load(path), 1.2, "height", 180, "bottom")
+    assert placed["skin"]["names"] == ["root", "tip"] and placed["skin"]["parents"] == [-1, 0]
+    assert np.allclose(placed["skin"]["positions"][:, 1], [0, 0.6], atol=1e-3)
+    light = reduce(placed, 0.25)
+    assert len(light["skin"]["joints"]) == len(light["points"])
+    assert np.mean((light["points"][:, 1] > 0.6) == light["skin"]["joints"][:, 0]) > 0.9
+
+    messages = run(path, tmp_path, engine="all", name="Rig", size=120)
+    assert messages[-1]["type"] == "done", messages[-1]
+    unreal = (tmp_path / "Exports" / "Unreal" / "Rig" / "SK_Rig.fbx").read_bytes()
+    assert b"LimbNode" in unreal and b"Cluster" in unreal and b"UCX_" not in unreal
+    again = load(tmp_path / "Exports" / "Godot" / "Rig" / "Rig.glb")
+    assert np.allclose(again["skin"]["positions"], placed["skin"]["positions"], atol=1e-5)
+
+
 def test_missing_mesh(tmp_path):
     assert run(tmp_path / "none.glb", tmp_path)[-1]["type"] == "error"

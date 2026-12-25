@@ -66,8 +66,8 @@ def export(engine: str, folder: Path, name: str, mesh: dict, shapes: list, lods:
         paths[suffix] = target / f"{'T_' if unreal else ''}{name}_{suffix}.png"
         image.save(paths[suffix])
     meshes = [mesh] + [reduce(mesh, share) for share in (() if unreal else LOD_SHARES[:lods])]
-    keep = ("points", "faces", "normals", "uv")
-    write_fbx({"path": target / f"{'SM_' if unreal else ''}{name}.fbx", "name": name, "engine": engine,
+    keep = ("points", "faces", "normals", "uv", "skin")
+    write_fbx({"path": target / f"{('SK_' if mesh['skin'] else 'SM_') if unreal else ''}{name}.fbx", "name": name, "engine": engine,
                "meshes": [{key: item[key] for key in keep} for item in meshes], "shapes": shapes, "textures": paths})
     return root
 
@@ -82,8 +82,13 @@ def run(data: dict):
     progress(5, "Loading mesh…")
     mesh = place(load(Path(source)), float(params.get("size", 100)) / 100, params.get("measure", "height"),
                  int(params.get("turn", 180)), params.get("pivot", "bottom"))
-    progress(15, "Making the collision…")
-    shapes = collision(mesh, params.get("collision", "parts"))
+    if mesh["skin"]:
+        # A fixed collision does not follow the bones: engines use a capsule or a physics asset.
+        emit({"type": "log", "message": f"Skeleton found, {len(mesh['skin']['names'])} bones: exported without collision"})
+        shapes = []
+    else:
+        progress(15, "Making the collision…")
+        shapes = collision(mesh, params.get("collision", "parts"))
     engines = ENGINES if choice == "all" else (choice,)
     for number, engine in enumerate(engines):
         progress(45 + 45 * number / len(engines), f"Exporting for {engine.capitalize()}…")

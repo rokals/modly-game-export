@@ -20,10 +20,11 @@ def write(path: Path, name: str, mesh: dict, shapes=()):
         blob.extend(data)
         return len(views) - 1
 
-    def accessor(array, kind) -> int:
-        array = np.ascontiguousarray(array, "<u4" if kind == "SCALAR" else "<f4")
-        entry = {"bufferView": view(array.tobytes(), 34963 if kind == "SCALAR" else 34962),
-                 "componentType": 5125 if kind == "SCALAR" else 5126, "count": len(array), "type": kind}
+    def accessor(array, kind, component=None) -> int:
+        component = component or (5125 if kind == "SCALAR" else 5126)
+        array = np.ascontiguousarray(array, {5123: "<u2", 5125: "<u4", 5126: "<f4"}[component])
+        target = {"SCALAR": 34963, "MAT4": None}.get(kind, 34962)
+        entry = {"bufferView": view(array.tobytes(), target), "componentType": component, "count": len(array), "type": kind}
         if kind == "VEC3":
             entry |= {"min": array.min(axis=0).tolist(), "max": array.max(axis=0).tolist()}
         accessors.append(entry)
@@ -59,11 +60,27 @@ def write(path: Path, name: str, mesh: dict, shapes=()):
         meshes.append({"name": label, "primitives": [
             {"attributes": {"POSITION": accessor(points, "VEC3")}, "indices": accessor(faces.ravel(), "SCALAR")}]})
         nodes.append({"name": label, "mesh": number})
+    roots, skins, skin = list(range(len(nodes))), {}, mesh["skin"]
+    if skin:
+        first, places = len(nodes), skin["positions"]
+        attributes["JOINTS_0"] = accessor(skin["joints"], "VEC4", 5123)
+        attributes["WEIGHTS_0"] = accessor(skin["weights"], "VEC4")
+        for joint, (label, parent) in enumerate(zip(skin["names"], skin["parents"])):
+            children = [first + child for child, other in enumerate(skin["parents"]) if other == joint]
+            node = {"name": label, "translation": (places[joint] - (places[parent] if parent >= 0 else 0)).tolist()}
+            nodes.append({**node, "children": children} if children else node)
+            if parent < 0:
+                roots.append(first + joint)
+        bind = np.repeat(np.eye(4)[None], len(places), axis=0)
+        bind[:, 3, :3] = -places
+        skins = {"skins": [{"joints": list(range(first, len(nodes))),
+                            "inverseBindMatrices": accessor(bind.reshape(-1, 16), "MAT4")}]}
+        nodes[0]["skin"] = 0
     while len(blob) % 4:
         blob.append(0)
     data = {"asset": {"version": "2.0", "generator": "modly-game-export"}, "scene": 0,
-            "scenes": [{"name": name, "nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
-            "materials": [material], "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}]}
+            "scenes": [{"name": name, "nodes": roots}], "nodes": nodes, "meshes": meshes,
+            "materials": [material], "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}], **skins}
     if images:
         data |= {"images": images, "textures": [{"source": i, "sampler": 0} for i in range(len(images))],
                  "samplers": [{"magFilter": 9729, "minFilter": 9987}]}

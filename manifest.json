@@ -3,7 +3,7 @@
   "name": "Game Export",
   "type": "process",
   "entry": "processor.py",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "rokals",
   "description": "Turns a mesh into a folder ready to drop into Unreal Engine, Unity or Godot: real size, pivot at the feet, simple collision, and textures packed the way the engine expects. Place it last. Runs on the CPU.",
   "tags": ["mesh-to-mesh", "export", "game-ready"],

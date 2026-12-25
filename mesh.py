@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
+from scipy.spatial import cKDTree
 
 MAX_HULL_VERTICES = 32
 LOD_SHARES = (0.5, 0.25, 0.1)
@@ -31,6 +32,53 @@ def smooth_normals(points, faces):
     return normals[index]
 
 
+def read_skin(path: Path, count: int) -> dict | None:
+    """Skeleton and weights of a GLB with a single skinned mesh, as Auto Rig writes it."""
+    with open(path, "rb") as handle:
+        _, _, _, length, _ = struct.unpack("<4sIIII", handle.read(20))
+        data = json.loads(handle.read(length))
+        blob = handle.read()[8:]
+    if not data.get("skins"):
+        return None
+
+    def values(index):
+        entry = data["accessors"][index]
+        view = data["bufferViews"][entry["bufferView"]]
+        kind = np.dtype({5121: "<u1", 5123: "<u2", 5126: "<f4"}[entry["componentType"]])
+        width = {"VEC4": 4, "MAT4": 16}[entry["type"]]
+        start, step = view.get("byteOffset", 0) + entry.get("byteOffset", 0), view.get("byteStride") or kind.itemsize * width
+        rows = np.lib.stride_tricks.as_strided(np.frombuffer(blob, np.uint8)[start:],
+                                               (entry["count"], kind.itemsize * width), (step, 1))
+        found = np.ascontiguousarray(rows).view(kind).reshape(-1, width)
+        return found / np.iinfo(kind).max if entry.get("normalized") else found
+
+    nodes, skin = data["nodes"], data["skins"][0]
+    parts = [part["attributes"] for item in data["meshes"] for part in item["primitives"]]
+    if any("JOINTS_0" not in part for part in parts):
+        raise ValueError("Only a part of this mesh has a skeleton.")
+    joints = np.concatenate([values(part["JOINTS_0"]) for part in parts]).astype(np.int64)
+    weights = np.concatenate([values(part["WEIGHTS_0"]) for part in parts]).astype(float)
+    if len(joints) != count:
+        raise ValueError("The skeleton of this mesh cannot be read.")
+    # The bind matrices say where the bones are in the space of the vertices.
+    if "inverseBindMatrices" not in skin:
+        raise ValueError("The skeleton of this mesh has no bind pose.")
+    bind = np.linalg.inv(values(skin["inverseBindMatrices"]).astype(float).reshape(-1, 4, 4).transpose(0, 2, 1))
+    rank = {joint: number for number, joint in enumerate(skin["joints"])}
+    above = {child: index for index, node in enumerate(nodes) for child in node.get("children", [])}
+
+    def parent(joint):
+        while joint in above:
+            joint = above[joint]
+            if joint in rank:
+                return rank[joint]
+        return -1
+
+    return {"names": [nodes[joint].get("name", f"bone_{number}") for number, joint in enumerate(skin["joints"])],
+            "parents": [parent(joint) for joint in skin["joints"]], "positions": bind[:, :3, 3], "joints": joints,
+            "weights": weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-9)}
+
+
 def load(path: Path) -> dict:
     source = trimesh.load(str(path), force="mesh", process=False)
     if not len(source.faces):
@@ -40,7 +88,7 @@ def load(path: Path) -> dict:
     normals = np.array(source.vertex_normals) if has_normals(path) else smooth_normals(points, faces)
     return {"points": points, "faces": faces, "normals": normals,
             "uv": np.array(uv, float) if uv is not None and len(uv) == len(points) else None,
-            "material": getattr(source.visual, "material", None)}
+            "material": getattr(source.visual, "material", None), "skin": read_skin(path, len(points))}
 
 
 def place(mesh: dict, size: float, measure: str, turn: int, pivot: str) -> dict:
@@ -55,7 +103,10 @@ def place(mesh: dict, size: float, measure: str, turn: int, pivot: str) -> dict:
     current = extent[1] if measure == "height" else extent.max()
     if current <= 0:
         raise ValueError("This mesh is flat: set Size Is The to Longest side.")
-    return {**mesh, "points": (points - origin) * size / current, "normals": mesh["normals"] @ rotation.T}
+    skin = mesh["skin"]
+    if skin:
+        skin = {**skin, "positions": (skin["positions"] @ rotation.T - origin) * size / current}
+    return {**mesh, "points": (points - origin) * size / current, "normals": mesh["normals"] @ rotation.T, "skin": skin}
 
 
 def reduce(mesh: dict, share: float) -> dict:
@@ -84,8 +135,12 @@ def reduce(mesh: dict, share: float) -> dict:
     # Back to one vertex per position and UV.
     key = corners[:, None].astype(float) if uv is None else np.column_stack([corners, uv])
     _, chosen, index = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    skin = mesh["skin"]
+    if skin:
+        nearest = cKDTree(mesh["points"]).query(points)[1][corners[chosen]]
+        skin = {**skin, "joints": skin["joints"][nearest], "weights": skin["weights"][nearest]}
     return {**mesh, "points": points[corners[chosen]], "faces": index.reshape(-1, 3),
-            "normals": normals[corners[chosen]], "uv": None if uv is None else uv[chosen]}
+            "normals": normals[corners[chosen]], "uv": None if uv is None else uv[chosen], "skin": skin}
 
 
 def hull(points) -> trimesh.Trimesh:
