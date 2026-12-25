@@ -1,0 +1,101 @@
+{
+  "id": "game-export",
+  "name": "Game Export",
+  "type": "process",
+  "entry": "processor.py",
+  "version": "0.1.0",
+  "author": "rokals",
+  "description": "Turns a mesh into a folder ready to drop into Unreal Engine, Unity or Godot: real size, pivot at the feet, simple collision, and textures packed the way the engine expects. Place it last. Runs on the CPU.",
+  "tags": ["mesh-to-mesh", "export", "game-ready"],
+  "nodes": [
+    {
+      "id": "export",
+      "name": "Game Export",
+      "input": "mesh",
+      "output": "mesh",
+      "params_schema": [
+        {
+          "id": "engine",
+          "label": "Engine",
+          "type": "select",
+          "default": "unreal",
+          "options": [
+            { "value": "unreal", "label": "Unreal Engine" },
+            { "value": "unity", "label": "Unity" },
+            { "value": "godot", "label": "Godot" },
+            { "value": "all", "label": "All three" }
+          ]
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "type": "string",
+          "default": "Model",
+          "tooltip": "Name of the files and of the object in the engine. Exporting again under the same name replaces the files."
+        },
+        {
+          "id": "size",
+          "label": "Size (cm)",
+          "type": "float",
+          "default": 100,
+          "min": 1,
+          "max": 100000
+        },
+        {
+          "id": "measure",
+          "label": "Size Is The",
+          "type": "select",
+          "default": "height",
+          "options": [
+            { "value": "height", "label": "Height" },
+            { "value": "longest", "label": "Longest side" }
+          ]
+        },
+        {
+          "id": "turn",
+          "label": "Turn",
+          "type": "select",
+          "default": "180",
+          "options": [
+            { "value": "180", "label": "Half turn (TRELLIS.2)" },
+            { "value": "0", "label": "None" },
+            { "value": "90", "label": "Quarter turn left" },
+            { "value": "270", "label": "Quarter turn right" }
+          ],
+          "tooltip": "Makes the front of the model the front in the engine. TRELLIS.2 models come out backwards."
+        },
+        {
+          "id": "pivot",
+          "label": "Pivot",
+          "type": "select",
+          "default": "bottom",
+          "options": [
+            { "value": "bottom", "label": "Bottom centre" },
+            { "value": "center", "label": "Centre" }
+          ]
+        },
+        {
+          "id": "collision",
+          "label": "Collision",
+          "type": "select",
+          "default": "parts",
+          "options": [
+            { "value": "parts", "label": "Several convex parts" },
+            { "value": "convex", "label": "One convex hull" },
+            { "value": "box", "label": "Box" },
+            { "value": "none", "label": "None" }
+          ]
+        },
+        {
+          "id": "lods",
+          "label": "Extra LODs (Unity)",
+          "type": "int",
+          "default": 2,
+          "min": 0,
+          "max": 3,
+          "tooltip": "Unreal and Godot make their own LODs, so this only applies to Unity."
+        }
+      ]
+    }
+  ]
+}
