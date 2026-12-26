@@ -76,6 +76,7 @@ def read_skin(path: Path, count: int) -> dict | None:
 
     return {"names": [nodes[joint].get("name", f"bone_{number}") for number, joint in enumerate(skin["joints"])],
             "parents": [parent(joint) for joint in skin["joints"]], "positions": bind[:, :3, 3], "joints": joints,
+            "axes": bind[:, :3, :3] / np.maximum(np.linalg.norm(bind[:, :3, :3], axis=1, keepdims=True), 1e-12),
             "weights": weights / np.maximum(weights.sum(axis=1, keepdims=True), 1e-9)}
 
 
@@ -105,7 +106,8 @@ def place(mesh: dict, size: float, measure: str, turn: int, pivot: str) -> dict:
         raise ValueError("This mesh is flat: set Size Is The to Longest side.")
     skin = mesh["skin"]
     if skin:
-        skin = {**skin, "positions": (skin["positions"] @ rotation.T - origin) * size / current}
+        skin = {**skin, "positions": (skin["positions"] @ rotation.T - origin) * size / current,
+                "axes": rotation @ skin["axes"]}
     return {**mesh, "points": (points - origin) * size / current, "normals": mesh["normals"] @ rotation.T, "skin": skin}
 
 

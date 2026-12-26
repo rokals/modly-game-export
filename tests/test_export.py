@@ -113,5 +113,23 @@ def test_skeleton(source, tmp_path):
     assert np.allclose(again["skin"]["positions"], placed["skin"]["positions"], atol=1e-5)
 
 
+def test_eyelids_keep_their_axes(source, tmp_path):
+    import glb
+
+    mesh = load(source)
+    lid = trimesh.transformations.euler_matrix(0.2, 0.3, 0.1)[:3, :3]
+    mesh["skin"] = {"names": ["head", "eyelid_upper_l"], "parents": [-1, 0], "positions": np.array([[2.0, 4, 0], [2, 5, 1]]),
+                    "axes": np.array([np.eye(3), lid]), "joints": np.zeros((len(mesh["points"]), 4), int),
+                    "weights": np.tile([1.0, 0, 0, 0], (len(mesh["points"]), 1))}
+    glb.write(tmp_path / "in.glb", "in", mesh)
+    placed = place(load(tmp_path / "in.glb"), 1.2, "height", 180, "bottom")
+    half_turn = np.diag([-1.0, 1, -1])
+    assert np.allclose(placed["skin"]["axes"], [half_turn, half_turn @ lid], atol=1e-5)
+    glb.write(tmp_path / "out.glb", "out", placed)
+    again = load(tmp_path / "out.glb")["skin"]
+    assert np.allclose(again["axes"][1], half_turn @ lid, atol=1e-5)
+    assert np.allclose(again["positions"], placed["skin"]["positions"], atol=1e-5)
+
+
 def test_missing_mesh(tmp_path):
     assert run(tmp_path / "none.glb", tmp_path)[-1]["type"] == "error"

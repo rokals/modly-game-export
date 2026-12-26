@@ -63,16 +63,24 @@ def write(path: Path, name: str, mesh: dict, shapes=()):
     roots, skins, skin = list(range(len(nodes))), {}, mesh["skin"]
     if skin:
         first, places = len(nodes), skin["positions"]
+        frames = np.repeat(np.eye(4)[None], len(places), axis=0)
+        frames[:, :3, 3] = places
+        for joint, label in enumerate(skin["names"]):
+            if label.startswith(("eye_", "eyelid_")):  # they turn around their own axes
+                frames[joint, :3, :3] = skin["axes"][joint]
         attributes["JOINTS_0"] = accessor(skin["joints"], "VEC4", 5123)
         attributes["WEIGHTS_0"] = accessor(skin["weights"], "VEC4")
         for joint, (label, parent) in enumerate(zip(skin["names"], skin["parents"])):
             children = [first + child for child, other in enumerate(skin["parents"]) if other == joint]
-            node = {"name": label, "translation": (places[joint] - (places[parent] if parent >= 0 else 0)).tolist()}
+            local = np.linalg.inv(frames[parent]) @ frames[joint] if parent >= 0 else frames[joint]
+            if np.allclose(local[:3, :3], np.eye(3)):
+                node = {"name": label, "translation": local[:3, 3].tolist()}
+            else:
+                node = {"name": label, "matrix": local.T.ravel().tolist()}
             nodes.append({**node, "children": children} if children else node)
             if parent < 0:
                 roots.append(first + joint)
-        bind = np.repeat(np.eye(4)[None], len(places), axis=0)
-        bind[:, 3, :3] = -places
+        bind = np.linalg.inv(frames).transpose(0, 2, 1)
         skins = {"skins": [{"joints": list(range(first, len(nodes))),
                             "inverseBindMatrices": accessor(bind.reshape(-1, 16), "MAT4")}]}
         nodes[0]["skin"] = 0

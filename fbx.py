@@ -39,7 +39,10 @@ def add_mesh(bpy, name, mesh, material, unit, parent=None):
 
 
 def add_armature(bpy, skin, unit):
-    """Bones point at their child, or go on in the direction of their parent."""
+    """Bones point at their child, or go on in the direction of their parent.
+
+    Those of the eyes point where the eye looks, and the eyelids turn around their X axis.
+    """
     armature = bpy.data.objects.new("Armature", bpy.data.armatures.new("Armature"))
     bpy.context.scene.collection.objects.link(armature)
     bpy.context.view_layer.objects.active = armature
@@ -55,6 +58,10 @@ def add_armature(bpy, skin, unit):
         if np.linalg.norm(way) < 0.01 * size:
             way = np.array([0, 0, 0.05 * size])
         bone.head, bone.tail = places[joint], places[joint] + way
+        if skin["names"][joint].startswith(("eye_", "eyelid_")):
+            _, up, front = to_blender(skin["axes"][joint].T)
+            bone.tail = places[joint] + 0.03 * size * front
+            bone.align_roll(up.tolist())
         if parents[joint] >= 0:
             bone.parent = bones[parents[joint]]
     bpy.ops.object.mode_set(mode="OBJECT")
